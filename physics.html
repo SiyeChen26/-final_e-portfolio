@@ -1,0 +1,1049 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mechanics Phenomena Visualized</title>
+  <meta name="description" content="An interactive N-body gravity sandbox: drag to launch planets, watch them attract and merge, and explore galaxy and binary star systems." />
+  <style>
+    :root {
+      --bg: #04060c;
+      --panel: rgba(8, 15, 26, 0.82);
+      --line: rgba(112, 170, 220, 0.18);
+      --ink: #e4f2ff;
+      --muted: #7f95ad;
+      --accent: #4fd1ff;
+      --accent-soft: rgba(79, 209, 255, 0.14);
+      --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body { height: 100%; }
+
+    body {
+      margin: 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* ---------- Title bar ---------- */
+    .topbar {
+      position: relative;
+      z-index: 3;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 14px 22px;
+      border-bottom: 1px solid var(--line);
+      background: linear-gradient(180deg, rgba(9, 17, 29, 0.96), rgba(4, 7, 12, 0.88));
+    }
+
+    .topbar__title {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      min-width: 0;
+    }
+
+    .topbar__dot {
+      width: 8px;
+      height: 8px;
+      flex: none;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 14px rgba(79, 209, 255, 0.95);
+    }
+
+    .topbar h1 {
+      margin: 0;
+      font-size: 17px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      text-shadow: 0 0 22px rgba(79, 209, 255, 0.35);
+    }
+
+    .topbar__meta {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      font: 600 10px/1 var(--mono);
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    .topbar__meta a {
+      color: var(--accent);
+      text-decoration: none;
+      border-bottom: 1px solid transparent;
+      transition: border-color 0.2s, color 0.2s;
+    }
+
+    .topbar__meta a:hover,
+    .topbar__meta a:focus-visible {
+      color: #eafaff;
+      border-bottom-color: rgba(79, 209, 255, 0.6);
+      outline: none;
+    }
+
+    /* ---------- Canvas stage ---------- */
+    .stage {
+      position: relative;
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow: hidden;
+      background-color: #03050a;
+      background-image:
+        radial-gradient(circle at 50% 46%, rgba(79, 209, 255, 0.07), transparent 55%),
+        radial-gradient(circle at 12% 88%, rgba(167, 139, 250, 0.08), transparent 45%),
+        radial-gradient(rgba(180, 220, 255, 0.13) 1px, transparent 1.4px);
+      background-size: auto, auto, 96px 96px;
+    }
+
+    .stage::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      pointer-events: none;
+      box-shadow: inset 0 0 170px 42px rgba(0, 0, 0, 0.72);
+    }
+
+    #sky {
+      position: absolute;
+      inset: 0;
+      z-index: 0;
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: crosshair;
+      touch-action: none;
+    }
+
+    /* ---------- Control panel ---------- */
+    .panel {
+      position: absolute;
+      z-index: 2;
+      top: 18px;
+      left: 18px;
+      width: 268px;
+      padding: 16px;
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      background: var(--panel);
+      box-shadow: 0 22px 55px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+    }
+
+    .panel__head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 14px;
+      padding-bottom: 11px;
+      border-bottom: 1px solid rgba(112, 170, 220, 0.12);
+    }
+
+    .panel__kicker {
+      font: 600 9.5px/1 var(--mono);
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      color: var(--accent);
+    }
+
+    .panel__status {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font: 600 9px/1 var(--mono);
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    .panel__status::before {
+      content: "";
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: #3ddc84;
+      box-shadow: 0 0 8px rgba(61, 220, 132, 0.9);
+    }
+
+    .panel__status[data-state="paused"]::before {
+      background: #ffb454;
+      box-shadow: 0 0 8px rgba(255, 180, 84, 0.9);
+    }
+
+    .control {
+      display: block;
+      margin-bottom: 14px;
+    }
+
+    .control__top {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 12.5px;
+      color: #c9dceb;
+    }
+
+    .control output {
+      font: 600 11px/1 var(--mono);
+      color: var(--accent);
+    }
+
+    .control input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 18px;
+      margin: 6px 0 0;
+      background: transparent;
+      cursor: pointer;
+    }
+
+    .control input[type="range"]::-webkit-slider-runnable-track {
+      height: 4px;
+      border-radius: 99px;
+      background: linear-gradient(90deg, rgba(79, 209, 255, 0.85), rgba(167, 139, 250, 0.55));
+    }
+
+    .control input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      margin-top: -5px;
+      border-radius: 50%;
+      background: #eafaff;
+      border: 2px solid var(--accent);
+      box-shadow: 0 0 10px rgba(79, 209, 255, 0.85);
+    }
+
+    .control input[type="range"]::-moz-range-track {
+      height: 4px;
+      border-radius: 99px;
+      background: linear-gradient(90deg, rgba(79, 209, 255, 0.85), rgba(167, 139, 250, 0.55));
+    }
+
+    .control input[type="range"]::-moz-range-thumb {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: #eafaff;
+      border: 2px solid var(--accent);
+      box-shadow: 0 0 10px rgba(79, 209, 255, 0.85);
+    }
+
+    .control input[type="range"]:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 4px;
+      border-radius: 99px;
+    }
+
+    .switches {
+      display: grid;
+      gap: 10px;
+      margin: 16px 0 4px;
+      padding-top: 14px;
+      border-top: 1px solid rgba(112, 170, 220, 0.12);
+    }
+
+    .switch {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 12.5px;
+      color: #c9dceb;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .switch input {
+      position: absolute;
+      width: 0;
+      height: 0;
+      opacity: 0;
+    }
+
+    .switch__track {
+      position: relative;
+      flex: none;
+      width: 36px;
+      height: 20px;
+      border: 1px solid var(--line);
+      border-radius: 99px;
+      background: rgba(255, 255, 255, 0.06);
+      transition: background 0.2s, border-color 0.2s;
+    }
+
+    .switch__track::after {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #8ba3b8;
+      transition: transform 0.2s, background 0.2s, box-shadow 0.2s;
+    }
+
+    .switch input:checked + .switch__track {
+      background: rgba(79, 209, 255, 0.22);
+      border-color: rgba(79, 209, 255, 0.55);
+    }
+
+    .switch input:checked + .switch__track::after {
+      transform: translateX(16px);
+      background: #eafaff;
+      box-shadow: 0 0 9px rgba(79, 209, 255, 0.85);
+    }
+
+    .switch input:focus-visible + .switch__track {
+      outline: 2px solid var(--accent);
+      outline-offset: 3px;
+    }
+
+    .buttons {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-top: 16px;
+    }
+
+    .button {
+      padding: 10px 8px;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      background: rgba(255, 255, 255, 0.03);
+      color: #cfe9f7;
+      font: 600 10.5px/1 var(--mono);
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      cursor: pointer;
+      transition: border-color 0.18s, background 0.18s, color 0.18s, box-shadow 0.18s;
+    }
+
+    .button:hover {
+      border-color: rgba(79, 209, 255, 0.55);
+      color: #fff;
+      box-shadow: 0 0 16px rgba(79, 209, 255, 0.22);
+    }
+
+    .button:active { transform: translateY(1px); }
+
+    .button:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .button--accent {
+      border-color: rgba(79, 209, 255, 0.5);
+      background: var(--accent-soft);
+      color: #eafaff;
+    }
+
+    .panel__note {
+      margin: 14px 0 0;
+      font: 500 9.5px/1.6 var(--mono);
+      letter-spacing: 0.06em;
+      color: #5f7389;
+    }
+
+    /* ---------- Body counter ---------- */
+    .counter {
+      position: absolute;
+      z-index: 2;
+      top: 18px;
+      right: 18px;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 3px;
+      padding: 11px 16px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: var(--panel);
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+    }
+
+    .counter__label {
+      font: 600 8.5px/1 var(--mono);
+      letter-spacing: 0.22em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    .counter__value {
+      font: 700 22px/1 var(--mono);
+      color: #eafaff;
+      text-shadow: 0 0 18px rgba(79, 209, 255, 0.6);
+    }
+
+    /* ---------- Hint ---------- */
+    .hint {
+      position: absolute;
+      z-index: 2;
+      left: 50%;
+      bottom: 16px;
+      transform: translateX(-50%);
+      margin: 0;
+      padding: 8px 16px;
+      border: 1px solid var(--line);
+      border-radius: 99px;
+      background: rgba(6, 11, 19, 0.72);
+      color: #93aabf;
+      font: 500 11.5px/1.4 var(--mono);
+      text-align: center;
+      white-space: nowrap;
+      pointer-events: none;
+    }
+
+    @media (max-width: 700px) {
+      .topbar { padding: 11px 14px; }
+      .topbar h1 { font-size: 13px; letter-spacing: 0.03em; }
+      .topbar__meta span { display: none; }
+      .panel {
+        top: 10px;
+        left: 10px;
+        width: 214px;
+        padding: 12px;
+      }
+      .panel__note { display: none; }
+      .control { margin-bottom: 11px; }
+      .counter {
+        top: auto;
+        right: 10px;
+        bottom: 62px;
+        padding: 8px 12px;
+      }
+      .counter__value { font-size: 17px; }
+      .hint {
+        width: calc(100% - 20px);
+        border-radius: 12px;
+        white-space: normal;
+        font-size: 10px;
+        bottom: 10px;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <header class="topbar">
+    <div class="topbar__title">
+      <span class="topbar__dot" aria-hidden="true"></span>
+      <h1>Mechanics Phenomena Visualized</h1>
+    </div>
+    <div class="topbar__meta">
+      <span>Lesson 01 · Gravity</span>
+      <a href="index.html#projects">Portfolio ↗</a>
+    </div>
+  </header>
+
+  <main class="stage">
+    <canvas id="sky" aria-label="Gravity sandbox where planets attract one another and merge on impact"></canvas>
+
+    <aside class="panel" aria-label="Simulation controls">
+      <div class="panel__head">
+        <span class="panel__kicker">Control deck</span>
+        <span class="panel__status" id="status" data-state="running">running</span>
+      </div>
+
+      <label class="control">
+        <span class="control__top">
+          <span>Gravity strength</span>
+          <output id="g-out" for="g">500</output>
+        </span>
+        <input type="range" id="g" min="0" max="1200" step="10" value="500" />
+      </label>
+
+      <label class="control">
+        <span class="control__top">
+          <span>Universe expansion</span>
+          <output id="exp-out" for="exp">0.00</output>
+        </span>
+        <input type="range" id="exp" min="0" max="0.25" step="0.005" value="0" />
+      </label>
+
+      <label class="control">
+        <span class="control__top">
+          <span>New body mass</span>
+          <output id="mass-out" for="mass">14</output>
+        </span>
+        <input type="range" id="mass" min="2" max="80" step="1" value="14" />
+      </label>
+
+      <div class="switches">
+        <label class="switch">
+          <input type="checkbox" id="trails" checked />
+          <span class="switch__track" aria-hidden="true"></span>
+          <span class="switch__label">Motion trails</span>
+        </label>
+        <label class="switch">
+          <input type="checkbox" id="merge" checked />
+          <span class="switch__track" aria-hidden="true"></span>
+          <span class="switch__label">Merge on impact</span>
+        </label>
+      </div>
+
+      <div class="buttons">
+        <button type="button" class="button button--accent" id="pause">Pause</button>
+        <button type="button" class="button" id="clear">Clear</button>
+        <button type="button" class="button" id="galaxy">Galaxy</button>
+        <button type="button" class="button" id="binary">Binary</button>
+      </div>
+
+      <p class="panel__note">TIP · heavier bodies glow red and swallow smaller ones</p>
+    </aside>
+
+    <div class="counter">
+      <span class="counter__label">Bodies</span>
+      <strong class="counter__value" id="count">0</strong>
+    </div>
+
+    <p class="hint">Drag to launch a body — Click to place at rest — sliders tune G &amp; expansion</p>
+  </main>
+
+  <script>
+    (() => {
+      "use strict";
+
+      const canvas = document.getElementById("sky");
+      const ctx = canvas.getContext("2d");
+      const stage = canvas.parentElement;
+
+      const countEl = document.getElementById("count");
+      const statusEl = document.getElementById("status");
+      const gInput = document.getElementById("g");
+      const expInput = document.getElementById("exp");
+      const massInput = document.getElementById("mass");
+      const gOut = document.getElementById("g-out");
+      const expOut = document.getElementById("exp-out");
+      const massOut = document.getElementById("mass-out");
+      const trailsInput = document.getElementById("trails");
+      const mergeInput = document.getElementById("merge");
+      const pauseBtn = document.getElementById("pause");
+
+      const TAU = Math.PI * 2;
+      const STEP = 1 / 120;
+      const EPS2 = 400;            // gravitational softening (20 px)
+      const MAX_BODIES = 320;
+      const CULL_MARGIN = 600;
+      const LAUNCH_SPEED = 2.4;    // velocity per pixel dragged
+      const MAX_SPEED = 1600;
+
+      let W = 0;
+      let H = 0;
+      let DPR = 1;
+
+      let G = Number(gInput.value);
+      let expansion = Number(expInput.value);
+      let spawnMass = Number(massInput.value);
+      let trails = trailsInput.checked;
+      let merging = mergeInput.checked;
+      let paused = false;
+
+      const bodies = [];
+      let drag = { active: false, id: null, x0: 0, y0: 0, x: 0, y: 0 };
+
+      /* ---------- Colour ramp: light blue-white → red ---------- */
+      const STOPS = [
+        [0.00, [208, 231, 255]],
+        [0.45, [124, 190, 255]],
+        [0.72, [255, 172, 138]],
+        [1.00, [255, 96, 74]],
+      ];
+      const TONES = 32;
+
+      const colorAt = (t) => {
+        for (let i = 1; i < STOPS.length; i++) {
+          if (t <= STOPS[i][0]) {
+            const [t0, c0] = STOPS[i - 1];
+            const [t1, c1] = STOPS[i];
+            const k = (t - t0) / (t1 - t0 || 1);
+            return [0, 1, 2].map((j) => Math.round(c0[j] + (c1[j] - c0[j]) * k));
+          }
+        }
+        return STOPS[STOPS.length - 1][1];
+      };
+
+      const toneForMass = (m) => {
+        const span = Math.log(9000) - Math.log(2);
+        let t = (Math.log(Math.max(2, m)) - Math.log(2)) / span;
+        t = Math.max(0, Math.min(1, t));
+        return Math.round(t * (TONES - 1));
+      };
+
+      const toneCss = [];
+      const toneSprites = [];
+      for (let i = 0; i < TONES; i++) {
+        const [r, g, b] = colorAt(i / (TONES - 1));
+        toneCss.push(`rgb(${r}, ${g}, ${b})`);
+      }
+
+      const glowSprite = (tone) => {
+        if (toneSprites[tone]) return toneSprites[tone];
+        const [r, g, b] = colorAt(tone / (TONES - 1));
+        const size = 128;
+        const c = document.createElement("canvas");
+        c.width = size;
+        c.height = size;
+        const g2 = c.getContext("2d");
+        const grad = g2.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+        grad.addColorStop(0, `rgba(${r}, ${g}, ${b}, 0.55)`);
+        grad.addColorStop(0.32, `rgba(${r}, ${g}, ${b}, 0.22)`);
+        grad.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
+        g2.fillStyle = grad;
+        g2.fillRect(0, 0, size, size);
+        toneSprites[tone] = c;
+        return c;
+      };
+
+      /* ---------- Sizing ---------- */
+      const radiusFor = (m) => Math.max(1.8, 2.6 * Math.cbrt(m));
+
+      const resize = () => {
+        const rect = stage.getBoundingClientRect();
+        DPR = Math.min(window.devicePixelRatio || 1, 2);
+        W = Math.max(1, rect.width);
+        H = Math.max(1, rect.height);
+        canvas.width = Math.round(W * DPR);
+        canvas.height = Math.round(H * DPR);
+        canvas.style.width = W + "px";
+        canvas.style.height = H + "px";
+        ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+      };
+
+      /* ---------- Bodies ---------- */
+      function addBody(x, y, vx, vy, m) {
+        if (bodies.length >= MAX_BODIES) return null;
+        const b = { x, y, vx, vy, m, ax: 0, ay: 0, r: radiusFor(m), tone: toneForMass(m) };
+        bodies.push(b);
+        return b;
+      }
+
+      function refreshBody(b) {
+        b.r = radiusFor(b.m);
+        b.tone = toneForMass(b.m);
+      }
+
+      function clearBodies() {
+        bodies.length = 0;
+        ctx.clearRect(0, 0, W, H);
+      }
+
+      /* ---------- Physics ---------- */
+      function physics(dt) {
+        const n = bodies.length;
+
+        // Gravity: pairwise, applied symmetrically (Newton's third law).
+        for (let i = 0; i < n; i++) {
+          bodies[i].ax = 0;
+          bodies[i].ay = 0;
+        }
+
+        for (let i = 0; i < n; i++) {
+          const a = bodies[i];
+          for (let j = i + 1; j < n; j++) {
+            const b = bodies[j];
+            const dx = b.x - a.x;
+            const dy = b.y - a.y;
+            const d2 = dx * dx + dy * dy + EPS2;
+            const inv = 1 / (d2 * Math.sqrt(d2));
+            const fa = G * b.m * inv;
+            const fb = G * a.m * inv;
+            a.ax += dx * fa;
+            a.ay += dy * fa;
+            b.ax -= dx * fb;
+            b.ay -= dy * fb;
+          }
+        }
+
+        const hx = W / 2;
+        const hy = H / 2;
+
+        for (const b of bodies) {
+          b.vx += b.ax * dt;
+          b.vy += b.ay * dt;
+          // Hubble-like expansion: outward drift proportional to distance.
+          b.x += (b.vx + expansion * (b.x - hx)) * dt;
+          b.y += (b.vy + expansion * (b.y - hy)) * dt;
+        }
+
+        if (merging) mergePass();
+        else bouncePass();
+
+        // Drop anything that has drifted far outside the stage.
+        for (let i = bodies.length - 1; i >= 0; i--) {
+          const b = bodies[i];
+          if (b.x < -CULL_MARGIN || b.x > W + CULL_MARGIN || b.y < -CULL_MARGIN || b.y > H + CULL_MARGIN) {
+            bodies.splice(i, 1);
+          }
+        }
+      }
+
+      function mergePass() {
+        for (let i = bodies.length - 1; i >= 0; i--) {
+          const a = bodies[i];
+          for (let j = i - 1; j >= 0; j--) {
+            const b = bodies[j];
+            const dx = b.x - a.x;
+            const dy = b.y - a.y;
+            const reach = (a.r + b.r) * 0.92;
+            if (dx * dx + dy * dy < reach * reach) {
+              const m = a.m + b.m;
+              b.x = (a.x * a.m + b.x * b.m) / m;
+              b.y = (a.y * a.m + b.y * b.m) / m;
+              b.vx = (a.vx * a.m + b.vx * b.m) / m;
+              b.vy = (a.vy * a.m + b.vy * b.m) / m;
+              b.m = m;
+              refreshBody(b);
+              bodies.splice(i, 1);
+              break;
+            }
+          }
+        }
+      }
+
+      function bouncePass() {
+        for (let i = bodies.length - 1; i >= 0; i--) {
+          const a = bodies[i];
+          for (let j = i - 1; j >= 0; j--) {
+            const b = bodies[j];
+            let dx = b.x - a.x;
+            let dy = b.y - a.y;
+            let d = Math.hypot(dx, dy);
+            const min = a.r + b.r;
+            if (d === 0 || d >= min) continue;
+
+            const nx = dx / d;
+            const ny = dy / d;
+            const overlap = min - d;
+            const total = a.m + b.m;
+            a.x -= nx * overlap * (b.m / total);
+            a.y -= ny * overlap * (b.m / total);
+            b.x += nx * overlap * (a.m / total);
+            b.y += ny * overlap * (a.m / total);
+
+            const rvx = b.vx - a.vx;
+            const rvy = b.vy - a.vy;
+            const vn = rvx * nx + rvy * ny;
+            if (vn < 0) {
+              const imp = -(1 + 0.9) * vn / (1 / a.m + 1 / b.m);
+              a.vx -= (imp * nx) / a.m;
+              a.vy -= (imp * ny) / a.m;
+              b.vx += (imp * nx) / b.m;
+              b.vy += (imp * ny) / b.m;
+            }
+          }
+        }
+      }
+
+      /* ---------- Scenes ---------- */
+      function seedGalaxy() {
+        clearBodies();
+        const cx = W / 2;
+        const cy = H / 2;
+        const M = 9000;
+        const span = Math.min(W, H);
+
+        addBody(cx, cy, 0, 0, M);
+
+        const count = Math.max(70, Math.min(160, Math.round((W * H) / 6500)));
+        const rMin = span * 0.15;
+        const rMax = span * 0.46;
+
+        for (let i = 0; i < count; i++) {
+          const r = rMin + Math.pow(Math.random(), 0.7) * (rMax - rMin);
+          const ang = Math.random() * TAU;
+          const m = 1.5 + Math.random() * Math.random() * 10;
+          const v = Math.sqrt((G * M * r) / (r * r + EPS2));
+          const wobble = 1 + (Math.random() - 0.5) * 0.05;
+          addBody(
+            cx + Math.cos(ang) * r,
+            cy + Math.sin(ang) * r,
+            -Math.sin(ang) * v * wobble,
+            Math.cos(ang) * v * wobble,
+            m
+          );
+        }
+      }
+
+      function seedBinary() {
+        clearBodies();
+        const cx = W / 2;
+        const cy = H / 2;
+        const span = Math.min(W, H);
+        const m = 3200;
+        const d = span * 0.2;
+
+        // Equal masses, separation d: circular speed per star = sqrt(G*m / (2d)).
+        const v = Math.sqrt((G * m) / (2 * d));
+        addBody(cx - d / 2, cy, 0, v, m);
+        addBody(cx + d / 2, cy, 0, -v, m);
+
+        const total = m * 2;
+        const count = Math.max(40, Math.min(110, Math.round((W * H) / 9000)));
+        const rMin = span * 0.3;
+        const rMax = span * 0.44;
+
+        for (let i = 0; i < count; i++) {
+          const r = rMin + Math.random() * (rMax - rMin);
+          const ang = Math.random() * TAU;
+          const mm = 0.8 + Math.random() * 3.5;
+          const av = Math.sqrt((G * total * r) / (r * r + EPS2));
+          addBody(
+            cx + Math.cos(ang) * r,
+            cy + Math.sin(ang) * r,
+            -Math.sin(ang) * av,
+            Math.cos(ang) * av,
+            mm
+          );
+        }
+      }
+
+      /* ---------- Rendering ---------- */
+      function drawBody(b) {
+        const sprite = glowSprite(b.tone);
+        const s = b.r * 6;
+        ctx.drawImage(sprite, b.x - s / 2, b.y - s / 2, s, s);
+
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, b.r, 0, TAU);
+        ctx.fillStyle = toneCss[b.tone];
+        ctx.fill();
+
+        // Small specular dot for a planet-like feel.
+        ctx.beginPath();
+        ctx.arc(b.x - b.r * 0.28, b.y - b.r * 0.3, Math.max(0.8, b.r * 0.32), 0, TAU);
+        ctx.fillStyle = "rgba(255, 255, 255, 0.55)";
+        ctx.fill();
+      }
+
+      function drawAim() {
+        if (!drag.active) return;
+        const dx = drag.x - drag.x0;
+        const dy = drag.y - drag.y0;
+        const dist = Math.hypot(dx, dy);
+        const r = radiusFor(spawnMass);
+
+        ctx.save();
+
+        ctx.beginPath();
+        ctx.arc(drag.x0, drag.y0, r, 0, TAU);
+        ctx.fillStyle = "rgba(79, 209, 255, 0.22)";
+        ctx.fill();
+        ctx.lineWidth = 1.2;
+        ctx.strokeStyle = "rgba(160, 230, 255, 0.9)";
+        ctx.stroke();
+
+        if (dist > 5) {
+          ctx.beginPath();
+          ctx.setLineDash([7, 7]);
+          ctx.moveTo(drag.x0, drag.y0);
+          ctx.lineTo(drag.x, drag.y);
+          ctx.strokeStyle = "rgba(79, 209, 255, 0.75)";
+          ctx.lineWidth = 1.4;
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          const ang = Math.atan2(dy, dx);
+          ctx.beginPath();
+          ctx.moveTo(drag.x, drag.y);
+          ctx.lineTo(drag.x - Math.cos(ang - 0.4) * 12, drag.y - Math.sin(ang - 0.4) * 12);
+          ctx.moveTo(drag.x, drag.y);
+          ctx.lineTo(drag.x - Math.cos(ang + 0.4) * 12, drag.y - Math.sin(ang + 0.4) * 12);
+          ctx.strokeStyle = "#bfefff";
+          ctx.lineWidth = 2;
+          ctx.stroke();
+
+          const speed = Math.min(dist * LAUNCH_SPEED, MAX_SPEED);
+          ctx.font = "600 11px " + getComputedStyle(document.body).getPropertyValue("--mono");
+          ctx.fillStyle = "rgba(191, 239, 255, 0.9)";
+          ctx.fillText(Math.round(speed) + " px/s", drag.x + 12, drag.y - 10);
+        }
+
+        ctx.restore();
+      }
+
+      function render() {
+        if (trails) {
+          // Fade previous frames instead of clearing, leaving motion trails.
+          ctx.globalCompositeOperation = "destination-out";
+          ctx.fillStyle = "rgba(0, 0, 0, 0.16)";
+          ctx.fillRect(0, 0, W, H);
+          ctx.globalCompositeOperation = "source-over";
+        } else {
+          ctx.clearRect(0, 0, W, H);
+        }
+
+        for (const b of bodies) drawBody(b);
+        drawAim();
+      }
+
+      /* ---------- Main loop ---------- */
+      let last = performance.now();
+      let acc = 0;
+      let shownCount = -1;
+
+      function syncCount() {
+        if (bodies.length === shownCount) return;
+        shownCount = bodies.length;
+        countEl.textContent = String(shownCount);
+      }
+
+      function frame(now) {
+        const dt = Math.min(0.05, (now - last) / 1000);
+        last = now;
+
+        if (!paused) {
+          acc += dt;
+          let guard = 0;
+          while (acc >= STEP && guard < 6) {
+            physics(STEP);
+            acc -= STEP;
+            guard++;
+          }
+          if (guard >= 6) acc = 0;
+        }
+
+        render();
+        syncCount();
+
+        requestAnimationFrame(frame);
+      }
+
+      /* ---------- Pointer: drag to slingshot, click to place at rest ---------- */
+      const pointFrom = (e) => {
+        const rect = canvas.getBoundingClientRect();
+        return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+      };
+
+      canvas.addEventListener("pointerdown", (e) => {
+        if (e.button !== 0 && e.pointerType === "mouse") return;
+        const p = pointFrom(e);
+        drag = { active: true, id: e.pointerId, x0: p.x, y0: p.y, x: p.x, y: p.y };
+        if (canvas.setPointerCapture) canvas.setPointerCapture(e.pointerId);
+      });
+
+      canvas.addEventListener("pointermove", (e) => {
+        if (!drag.active || e.pointerId !== drag.id) return;
+        const p = pointFrom(e);
+        drag.x = p.x;
+        drag.y = p.y;
+      });
+
+      const endDrag = (e, cancelled) => {
+        if (!drag.active || e.pointerId !== drag.id) return;
+        const p = pointFrom(e);
+        const dx = p.x - drag.x0;
+        const dy = p.y - drag.y0;
+        const dist = Math.hypot(dx, dy);
+
+        if (cancelled) {
+          drag.active = false;
+          return;
+        }
+
+        if (dist < 6) {
+          addBody(drag.x0, drag.y0, 0, 0, spawnMass);
+        } else {
+          const speed = Math.min(dist * LAUNCH_SPEED, MAX_SPEED);
+          addBody(drag.x0, drag.y0, (dx / dist) * speed, (dy / dist) * speed, spawnMass);
+        }
+
+        syncCount();
+        render();
+        drag.active = false;
+      };
+
+      canvas.addEventListener("pointerup", (e) => endDrag(e, false));
+      canvas.addEventListener("pointercancel", (e) => endDrag(e, true));
+
+      /* ---------- Controls ---------- */
+      gInput.addEventListener("input", () => {
+        G = Number(gInput.value);
+        gOut.textContent = String(G);
+      });
+
+      expInput.addEventListener("input", () => {
+        expansion = Number(expInput.value);
+        expOut.textContent = expansion.toFixed(2);
+      });
+
+      massInput.addEventListener("input", () => {
+        spawnMass = Number(massInput.value);
+        massOut.textContent = String(spawnMass);
+      });
+
+      trailsInput.addEventListener("change", () => {
+        trails = trailsInput.checked;
+        ctx.clearRect(0, 0, W, H);
+      });
+
+      mergeInput.addEventListener("change", () => {
+        merging = mergeInput.checked;
+      });
+
+      const setPaused = (value) => {
+        paused = value;
+        pauseBtn.textContent = paused ? "Resume" : "Pause";
+        statusEl.textContent = paused ? "paused" : "running";
+        statusEl.dataset.state = paused ? "paused" : "running";
+      };
+
+      pauseBtn.addEventListener("click", () => setPaused(!paused));
+
+      document.getElementById("clear").addEventListener("click", () => {
+        clearBodies();
+        syncCount();
+      });
+
+      document.getElementById("galaxy").addEventListener("click", () => {
+        setPaused(false);
+        seedGalaxy();
+        syncCount();
+        render();
+      });
+
+      document.getElementById("binary").addEventListener("click", () => {
+        setPaused(false);
+        seedBinary();
+        syncCount();
+        render();
+      });
+
+      /* ---------- Boot ---------- */
+      resize();
+      seedGalaxy();
+      syncCount();
+      render();
+      requestAnimationFrame(frame);
+
+      let resizeTimer = null;
+      window.addEventListener("resize", () => {
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(resize, 120);
+      });
+    })();
+  </script>
+</body>
+</html>
